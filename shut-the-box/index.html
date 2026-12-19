@@ -35,6 +35,8 @@
     transform-origin:50% 0;transition:transform .55s cubic-bezier(.5,-0.2,.4,1.1),opacity .5s .1s,filter .2s,box-shadow .2s;
   }
   .tile::after{content:"";position:absolute;inset:3px;border-radius:5px;border:1px solid #0000001f;pointer-events:none}
+  #tiles.twelve{gap:7px}
+  #tiles.twelve .slot{aspect-ratio:.95}
   .tile.sel{transform:translateY(-4px);background:linear-gradient(160deg,#ffe58a,#f0bd44 70%);box-shadow:0 7px 0 #8a6516,0 10px 14px #000a,0 0 0 2px #fff6}
   .tile.hint{box-shadow:0 3px 0 #7a5a2c,0 5px 8px #0007,0 0 0 2px #7ddc8aaa,0 0 14px #7ddc8a66}
   .tile.dim{filter:brightness(.62) saturate(.7)}
@@ -117,14 +119,16 @@
 
 const $ = id => document.getElementById(id);
 const state = {
-  players: 1, names: [], scores: [], cur: 0,
+  tiles: 9, players: 1, names: [], scores: [], cur: 0,
   open: new Set(), sel: new Set(), roll: null,
   phase: 'menu' // menu | idle | rolling | choosing | over
 };
 
 let best = null;
-try { const b = localStorage.getItem('stb-best'); if (b !== null) best = +b; } catch(e){}
-function saveBest(v){ if (best === null || v < best){ best = v; try{ localStorage.setItem('stb-best', String(v)); }catch(e){} return true; } return false; }
+const bestKey = () => state.tiles === 9 ? 'stb-best' : 'stb-best-' + state.tiles;
+function loadBest(){ best = null; try { const b = localStorage.getItem(bestKey()); if (b !== null) best = +b; } catch(e){} }
+function saveBest(v){ if (best === null || v < best){ best = v; try{ localStorage.setItem(bestKey(), String(v)); }catch(e){} return true; } return false; }
+loadBest();
 
 /* ---------- helpers ---------- */
 function canMake(target, tiles){ // is there a subset of tiles that sums to target?
@@ -135,7 +139,7 @@ function canMake(target, tiles){ // is there a subset of tiles that sums to targ
 }
 const openSum = () => [...state.open].reduce((a,b)=>a+b,0);
 const selSum = () => [...state.sel].reduce((a,b)=>a+b,0);
-const oneDie = () => !state.open.has(7) && !state.open.has(8) && !state.open.has(9);
+const oneDie = () => [...state.open].every(n => n < 7);   // 7 and above all shut -> one die
 
 /* ---------- audio / haptics ---------- */
 let actx = null;
@@ -336,17 +340,24 @@ requestAnimationFrame(frame);
    ========================================================= */
 const tilesEl = $('tiles'), msg = $('msg'), rollBtn = $('rollBtn'), totalEl = $('total');
 const tileBtns = {}, slots = {};
-for (let n=1;n<=9;n++){
-  const slot = document.createElement('div'); slot.className='slot';
-  const b = document.createElement('button'); b.className='tile'; b.textContent=n; b.setAttribute('aria-label','Tile '+n);
-  b.addEventListener('click', ()=>tapTile(n));
-  slot.appendChild(b); tilesEl.appendChild(slot); tileBtns[n]=b; slots[n]=slot;
+function buildTiles(){
+  tilesEl.innerHTML = ''; for (const k in tileBtns) delete tileBtns[k]; for (const k in slots) delete slots[k];
+  const N = state.tiles;
+  tilesEl.style.gridTemplateColumns = `repeat(${N===12?6:9},1fr)`;
+  tilesEl.classList.toggle('twelve', N===12);
+  for (let n=1;n<=N;n++){
+    const slot = document.createElement('div'); slot.className='slot';
+    const b = document.createElement('button'); b.className='tile'; b.textContent=n; b.setAttribute('aria-label','Tile '+n);
+    b.addEventListener('click', ()=>tapTile(n));
+    slot.appendChild(b); tilesEl.appendChild(slot); tileBtns[n]=b; slots[n]=slot;
+  }
 }
+buildTiles();
 function setMsg(t, cls){ msg.textContent=t; msg.className = cls||''; }
 function setTotal(t){ totalEl.textContent = t||''; totalEl.classList.toggle('on', !!t); }
 
 function refreshTiles(){
-  for (let n=1;n<=9;n++){
+  for (let n=1;n<=state.tiles;n++){
     const open = state.open.has(n), b = tileBtns[n], s = slots[n];
     b.classList.toggle('shut', !open);
     b.classList.toggle('sel', state.sel.has(n));
@@ -449,13 +460,14 @@ function finishMulti(shutter){
 }
 
 function newBoard(){
-  state.open = new Set([1,2,3,4,5,6,7,8,9]); state.sel.clear(); state.roll = null; state.phase = 'idle';
+  state.open = new Set(Array.from({length:state.tiles},(_,i)=>i+1)); state.sel.clear(); state.roll = null; state.phase = 'idle';
   setTotal(''); placeAtRest(); dice.forEach(d=>{ d.mesh.visible=true; d.active=true; if(!world.bodies.includes(d.body)) world.addBody(d.body); });
   dice.forEach(d=>d.body.sleep());
   rollBtn.disabled=false; rollBtn.textContent='Roll dice';
   refreshTiles(); setMsg(state.players>1 ? `${state.names[state.cur]}, tap Roll to throw the dice` : 'Tap Roll to throw the dice');
 }
-function startGame(n){
+function startGame(n, tiles){
+  if (tiles) state.tiles = tiles; loadBest(); buildTiles();
   state.players = n; state.names = Array.from({length:n},(_,i)=>`Player ${i+1}`); if (n===1) state.names=['You'];
   state.scores = []; state.cur = 0; hideCard(); newBoard();
 }
@@ -465,26 +477,29 @@ function showCard(html, bind){ $('card').innerHTML = html; $('overlay').classLis
 function hideCard(){ $('overlay').classList.remove('on'); }
 
 function showStart(){
-  let n = state.players || 1;
-  showCard(`<h1>Shut the Box</h1><p>Roll the dice and flip down tiles that add up to your roll. Shut all nine to win!</p>
+  let n = state.players || 1, t = state.tiles || 9;
+  showCard(`<h1>Shut the Box</h1><p>Roll the dice and flip down tiles that add up to your roll. Shut every tile to win!</p>
+    <div class="lbl">Tiles</div>
+    <div class="seg" id="segT">${[9,12].map(i=>`<button data-n="${i}" class="${i===t?'on':''}">1–${i}</button>`).join('')}</div>
     <div class="lbl">Players</div>
     <div class="seg" id="seg">${[1,2,3,4].map(i=>`<button data-n="${i}" class="${i===n?'on':''}">${i}</button>`).join('')}</div>
     <button class="btn" id="go">Start game</button>
-    <p class="best">${best!==null ? 'Personal best: '+best+' points left' : ''}</p>
+    <p class="best">${(()=>{ const bb = state.tiles===9?'stb-best':'stb-best-'+state.tiles; try{ const v = localStorage.getItem(bb); return v!==null ? 'Personal best (1–'+state.tiles+'): '+v+' points left' : ''; }catch(e){ return ''; } })()}</p>
     <button class="btn ghost" id="how" style="width:100%;margin-top:4px;height:44px;font-size:16px">How to play</button>`, ()=>{
     $('seg').onclick = e => { const b = e.target.closest('button'); if(!b) return; n = +b.dataset.n; [...$('seg').children].forEach(c=>c.classList.toggle('on',c===b)); };
-    $('go').onclick = ()=>{ ensureAudio(); startGame(n); };
+    $('segT').onclick = e => { const b = e.target.closest('button'); if(!b) return; t = +b.dataset.n; [...$('segT').children].forEach(c=>c.classList.toggle('on',c===b)); };
+    $('go').onclick = ()=>{ ensureAudio(); startGame(n, t); };
     $('how').onclick = ()=>showRules(showStart);
   });
 }
 function showRules(back){
   showCard(`<h2>How to play</h2><ul>
-    <li>All nine tiles (1–9) start open.</li>
-    <li>Roll two dice and add them up.</li>
+    <li>All the tiles start open: 1–9 in the classic game, or 1–12 in the long version.</li>
+    <li>Roll two dice and add them up (up to 12).</li>
     <li>Tap open tiles that add up to exactly that total — they flip shut.</li>
-    <li>Keep rolling. If 7, 8 and 9 are all shut, you roll just one die.</li>
+    <li>Keep rolling. Once every tile from 7 up is shut, you roll just one die.</li>
     <li>When no open tiles can make your roll, your turn ends.</li>
-    <li>Your score is the sum of the tiles still open. Lower is better; <b>0 is “Shut the Box”</b>.</li>
+    <li>Your score is the sum of the tiles still open. Lower is better; <b>0 is “Shut the Box”</b> (45 points is the most with 9 tiles, 78 with 12).</li>
     <li>With several players, pass the phone — lowest score wins.</li></ul>
     <button class="btn" id="ok">Got it</button>`, ()=>$('ok').onclick = ()=>{ back ? back() : hideCard(); });
 }
