@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Shut the Box</title>
+<meta name="claude:search" content="A mobile-friendly Shut the Box dice game. Roll two 3D dice with realistic physics, then flip down numbered wooden tiles that add up to your roll. Supports 1-4 pass-and-play players on a wooden board with felt tray. Also known as Batten Down the Hatches or Tric-Trac.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#2b1a10">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<style>
+  :root{
+    --wood-d:#2b1a10; --wood:#5a3820; --wood-l:#8a5a34; --brass:#d9b05a; --cream:#f3e6c8;
+    --felt:#1f5e45; --ink:#1a110a; --good:#7ddc8a; --bad:#ff8a73;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+  html,body{margin:0;height:100%;background:var(--wood-d);color:var(--cream);font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+  #app{height:100%;display:flex;flex-direction:column;padding:max(env(safe-area-inset-top),10px) max(env(safe-area-inset-right),10px) max(env(safe-area-inset-bottom),12px) max(env(safe-area-inset-left),10px);
+    background:radial-gradient(120% 80% at 50% 0%,#4a2d19 0%,var(--wood-d) 70%)}
+  header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 2px 8px}
+  .who{font-weight:800;font-size:17px;letter-spacing:.3px}
+  .who small{display:block;font-weight:600;font-size:12px;opacity:.7;letter-spacing:.5px;text-transform:uppercase}
+  .iconbtn{width:40px;height:40px;border-radius:12px;border:1px solid #ffffff22;background:#ffffff10;color:var(--cream);font-size:18px;font-weight:800}
+  .score{text-align:right;font-weight:800;font-size:17px}
+  .score small{display:block;font-weight:600;font-size:12px;opacity:.7;letter-spacing:.5px;text-transform:uppercase}
+
+  /* Box with tiles */
+  #box{background:linear-gradient(#6b4326,#4c2e19);border:2px solid #20120a;border-radius:16px;padding:10px 8px 8px;
+    box-shadow:inset 0 2px 0 #ffffff22,inset 0 -6px 12px #0006,0 6px 16px #0008;perspective:700px}
+  #tiles{display:grid;grid-template-columns:repeat(9,1fr);gap:5px}
+  .slot{aspect-ratio:.62;border-radius:7px;background:#160c06;box-shadow:inset 0 3px 6px #000c;position:relative}
+  .tile{position:absolute;inset:0;border-radius:7px;border:0;padding:0;
+    background:linear-gradient(160deg,#f4e3b4,#d3b476 60%,#c1a063);color:var(--ink);font:800 clamp(20px,7.2vw,32px)/1 inherit;font-family:inherit;
+    display:flex;align-items:center;justify-content:center;
+    box-shadow:0 3px 0 #7a5a2c,0 5px 8px #0007,inset 0 1px 0 #fff9;
+    transform-origin:50% 0;transition:transform .55s cubic-bezier(.5,-0.2,.4,1.1),opacity .5s .1s,filter .2s,box-shadow .2s;
+  }
+  .tile::after{content:"";position:absolute;inset:3px;border-radius:5px;border:1px solid #0000001f;pointer-events:none}
+  .tile.sel{transform:translateY(-4px);background:linear-gradient(160deg,#ffe58a,#f0bd44 70%);box-shadow:0 7px 0 #8a6516,0 10px 14px #000a,0 0 0 2px #fff6}
+  .tile.hint{box-shadow:0 3px 0 #7a5a2c,0 5px 8px #0007,0 0 0 2px #7ddc8aaa,0 0 14px #7ddc8a66}
+  .tile.dim{filter:brightness(.62) saturate(.7)}
+  .tile.shut{transform:rotateX(-96deg) translateY(8px);opacity:.0;pointer-events:none;box-shadow:none}
+  .slot.closed::after{content:"";position:absolute;inset:0;border-radius:7px;background:linear-gradient(#5a3a22,#3a2414);box-shadow:inset 0 -3px 0 #0006,inset 0 1px 0 #ffffff1c;opacity:0;animation:shutfade .5s .35s forwards}
+  @keyframes shutfade{to{opacity:1}}
+  .slot.closed span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:800 clamp(14px,4.5vw,20px)/1 inherit;font-family:inherit;color:#ffffff30;z-index:1}
+
+  /* Dice tray */
+  #stage{flex:1;min-height:150px;margin:12px 0 8px;border-radius:18px;position:relative;overflow:hidden;
+    border:3px solid #20120a;box-shadow:0 0 0 3px var(--wood),0 8px 20px #000a;background:#3a2314}
+  #gl{position:absolute;inset:0;width:100%;height:100%;display:block}
+  #total{position:absolute;left:0;right:0;top:8px;text-align:center;font-weight:900;font-size:22px;text-shadow:0 2px 6px #000b;pointer-events:none;opacity:0;transition:opacity .3s}
+  #total.on{opacity:1}
+
+  #msg{min-height:42px;text-align:center;font-weight:700;font-size:16px;line-height:1.25;padding:2px 6px 8px;display:flex;align-items:center;justify-content:center}
+  #msg.bad{color:var(--bad)} #msg.good{color:var(--good)}
+  #actions{display:flex;gap:10px}
+  .btn{flex:1;height:56px;border-radius:16px;border:0;font:800 19px/1 inherit;font-family:inherit;letter-spacing:.4px;color:#2a1a08;
+    background:linear-gradient(#f3d27a,#d9a93e);box-shadow:0 4px 0 #8a6516,0 8px 14px #0008;transition:transform .08s,box-shadow .08s,opacity .2s}
+  .btn:active{transform:translateY(3px);box-shadow:0 1px 0 #8a6516,0 3px 8px #0008}
+  .btn:disabled{opacity:.35;pointer-events:none}
+  .btn.ghost{flex:0 0 auto;padding:0 18px;background:#ffffff14;color:var(--cream);box-shadow:inset 0 0 0 1px #ffffff2a}
+
+  /* Overlay cards */
+  #overlay{position:fixed;inset:0;background:#0009;display:none;align-items:center;justify-content:center;padding:20px;z-index:10;backdrop-filter:blur(3px)}
+  #overlay.on{display:flex}
+  .card{width:100%;max-width:380px;background:linear-gradient(#5a3820,#3a2314);border:2px solid #20120a;border-radius:22px;padding:22px 20px;
+    box-shadow:inset 0 2px 0 #ffffff22,0 18px 40px #000c;text-align:center;max-height:92vh;overflow:auto}
+  .card h1{margin:0 0 4px;font-size:30px;letter-spacing:.5px}
+  .card h2{margin:0 0 8px;font-size:22px}
+  .card p{margin:8px 0;line-height:1.4;opacity:.92;font-size:15px}
+  .card ul{text-align:left;padding-left:20px;margin:8px 0;font-size:14.5px;line-height:1.45}
+  .seg{display:flex;gap:8px;margin:12px 0 16px}
+  .seg button{flex:1;height:48px;border-radius:12px;border:1px solid #ffffff2a;background:#ffffff10;color:var(--cream);font:800 18px/1 inherit;font-family:inherit}
+  .seg button.on{background:linear-gradient(#f3d27a,#d9a93e);color:#2a1a08;border-color:transparent}
+  .lbl{font-size:12px;letter-spacing:.8px;text-transform:uppercase;opacity:.7;font-weight:700}
+  table{width:100%;border-collapse:collapse;margin:10px 0 14px;font-weight:700}
+  td{padding:7px 4px;border-bottom:1px solid #ffffff1c;text-align:left} td:last-child{text-align:right}
+  tr.win td{color:var(--brass)}
+  .card .btn{width:100%;flex:none;margin-top:6px}
+  .best{font-size:13px;opacity:.75;margin-top:8px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="who" id="who">Player 1<small id="round">Your turn</small></div>
+    <div class="score" id="score">45<small>Tiles left</small></div>
+    <button class="iconbtn" id="menuBtn" aria-label="Menu">☰</button>
+  </header>
+
+  <div id="box"><div id="tiles"></div></div>
+
+  <div id="stage"><canvas id="gl"></canvas><div id="total"></div></div>
+
+  <div id="msg">Tap Roll to throw the dice</div>
+  <div id="actions">
+    <button class="btn" id="rollBtn">Roll dice</button>
+  </div>
+</div>
+
+<div id="overlay"><div class="card" id="card"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cannon.js/0.6.2/cannon.min.js"></script>
+<script>
+(function(){
+'use strict';
+
+/* =========================================================
+   GAME RULES
+   - Tiles 1-9 start open. Roll two dice.
+   - Shut any set of open tiles whose numbers add up to the roll.
+   - Once 7, 8 and 9 are all shut, you roll a single die.
+   - Turn ends when no combination is possible.
+   - Score = sum of the tiles still open. 0 = "Shut the Box!".
+   - Multiple players: lowest score wins.
+   ========================================================= */
+
+const $ = id => document.getElementById(id);
+const state = {
+  players: 1, names: [], scores: [], cur: 0,
+  open: new Set(), sel: new Set(), roll: null,
+  phase: 'menu' // menu | idle | rolling | choosing | over
+};
+
+let best = null;
+try { const b = localStorage.getItem('stb-best'); if (b !== null) best = +b; } catch(e){}
+function saveBest(v){ if (best === null || v < best){ best = v; try{ localStorage.setItem('stb-best', String(v)); }catch(e){} return true; } return false; }
+
+/* ---------- helpers ---------- */
+function canMake(target, tiles){ // is there a subset of tiles that sums to target?
+  const arr = [...tiles].sort((a,b)=>a-b);
+  function go(i, rem){ if (rem === 0) return true; if (rem < 0 || i >= arr.length) return false;
+    return go(i+1, rem-arr[i]) || go(i+1, rem); }
+  return go(0, target);
+}
+const openSum = () => [...state.open].reduce((a,b)=>a+b,0);
+const selSum = () => [...state.sel].reduce((a,b)=>a+b,0);
+const oneDie = () => !state.open.has(7) && !state.open.has(8) && !state.open.has(9);
+
+/* ---------- audio / haptics ---------- */
+let actx = null;
+function ensureAudio(){ try{ actx = actx || new (window.AudioContext||window.webkitAudioContext)(); if (actx.state==='suspended') actx.resume(); }catch(e){} }
+function tick(freq, dur, vol, type){
+  if (!actx) return; try{
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = type||'triangle'; o.frequency.value = freq;
+    g.gain.setValueAtTime(vol, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime+dur);
+    o.connect(g).connect(actx.destination); o.start(); o.stop(actx.currentTime+dur);
+  }catch(e){}
+}
+function clack(strength){ // short noisy click for dice hitting wood/felt
+  if (!actx) return; try{
+    const n = Math.floor(actx.sampleRate*0.05), buf = actx.createBuffer(1,n,actx.sampleRate), d = buf.getChannelData(0);
+    for (let i=0;i<n;i++) d[i] = (Math.random()*2-1)*Math.pow(1-i/n,3);
+    const s = actx.createBufferSource(); s.buffer = buf;
+    const f = actx.createBiquadFilter(); f.type='bandpass'; f.frequency.value = 900+Math.random()*1400; f.Q.value = 1.2;
+    const g = actx.createGain(); g.gain.value = Math.min(0.5, strength*0.05);
+    s.connect(f).connect(g).connect(actx.destination); s.start();
+  }catch(e){}
+}
+const buzz = ms => { try{ navigator.vibrate && navigator.vibrate(ms); }catch(e){} };
+
+/* =========================================================
+   3D DICE (three.js render + cannon.js rigid-body physics)
+   ========================================================= */
+const TRAY = 3.0;           // half-size of the tray
+const canvas = $('gl');
+const renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:false});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.setClearColor(0x3a2314);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0x335544, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.position.set(-3, 12, 4); sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera, {left:-5,right:5,top:5,bottom:-5,near:1,far:30});
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+
+// felt floor with subtle noise texture
+function feltTexture(){
+  const c = document.createElement('canvas'); c.width=c.height=256; const x = c.getContext('2d');
+  x.fillStyle='#2a7a58'; x.fillRect(0,0,256,256);
+  const im = x.getImageData(0,0,256,256);
+  for (let i=0;i<im.data.length;i+=4){ const n=(Math.random()-.5)*26; im.data[i]+=n; im.data[i+1]+=n; im.data[i+2]+=n; }
+  x.putImageData(im,0,0);
+  const t = new THREE.CanvasTexture(c); t.wrapS=t.wrapT=THREE.RepeatWrapping; t.repeat.set(5,5); return t;
+}
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(TRAY*2+.4, TRAY*2+.4), new THREE.MeshStandardMaterial({map:feltTexture(), roughness:1}));
+floor.rotation.x = -Math.PI/2; floor.receiveShadow = true; scene.add(floor);
+
+// wooden rails
+const railMat = new THREE.MeshStandardMaterial({color:0x8a5530, roughness:.55});
+[[0,-TRAY-.35,TRAY*2+1.4,.7],[0,TRAY+.35,TRAY*2+1.4,.7],[-TRAY-.35,0,.7,TRAY*2],[TRAY+.35,0,.7,TRAY*2]].forEach(([x,z,w,d])=>{
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,.9,d), railMat); m.position.set(x,.45,z); m.castShadow=m.receiveShadow=true; scene.add(m);
+});
+
+// dice faces
+const PIPS = {1:[[.5,.5]],2:[[.27,.27],[.73,.73]],3:[[.27,.27],[.5,.5],[.73,.73]],4:[[.27,.27],[.73,.27],[.27,.73],[.73,.73]],
+  5:[[.27,.27],[.73,.27],[.5,.5],[.27,.73],[.73,.73]],6:[[.27,.25],[.73,.25],[.27,.5],[.73,.5],[.27,.75],[.73,.75]]};
+function faceTexture(n){
+  const S=256, c=document.createElement('canvas'); c.width=c.height=S; const x=c.getContext('2d');
+  const g = x.createRadialGradient(S*.4,S*.35,10,S/2,S/2,S*.8); g.addColorStop(0,'#fffdf6'); g.addColorStop(1,'#e9dfc6');
+  x.fillStyle=g; x.fillRect(0,0,S,S);
+  // soft darkened edge to fake a rounded bevel
+  const e = x.createLinearGradient(0,0,S,0);
+  x.lineWidth=18; x.strokeStyle='rgba(120,100,60,.35)'; x.strokeRect(0,0,S,S);
+  PIPS[n].forEach(([px,py])=>{
+    const r = n===1 ? S*.12 : S*.075;
+    const pg = x.createRadialGradient(px*S-r*.3,py*S-r*.3,r*.1,px*S,py*S,r);
+    const col = n===1 ? ['#e0453a','#8e1710'] : ['#3a3a3a','#050505'];
+    pg.addColorStop(0,col[0]); pg.addColorStop(1,col[1]);
+    x.fillStyle=pg; x.beginPath(); x.arc(px*S,py*S,r,0,Math.PI*2); x.fill();
+  });
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return t;
+}
+const FACE_VALUES = [1,6,2,5,3,4];            // +x,-x,+y,-y,+z,-z  (opposite faces sum to 7)
+const FACE_NORMALS = [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]].map(a=>new THREE.Vector3(...a));
+const faceMats = FACE_VALUES.map(v => new THREE.MeshStandardMaterial({map:faceTexture(v), roughness:.35, metalness:0}));
+
+// physics world
+const world = new CANNON.World();
+world.gravity.set(0,-60,0);
+world.broadphase = new CANNON.NaiveBroadphase();
+world.solver.iterations = 14;
+world.allowSleep = true;
+const matDie = new CANNON.Material('die'), matFloor = new CANNON.Material('floor'), matWall = new CANNON.Material('wall');
+world.addContactMaterial(new CANNON.ContactMaterial(matDie, matFloor, {friction:.38, restitution:.32}));
+world.addContactMaterial(new CANNON.ContactMaterial(matDie, matWall,  {friction:.2,  restitution:.5}));
+world.addContactMaterial(new CANNON.ContactMaterial(matDie, matDie,   {friction:.2,  restitution:.35}));
+
+const ground = new CANNON.Body({mass:0, material:matFloor, shape:new CANNON.Plane()});
+ground.quaternion.setFromEuler(-Math.PI/2,0,0); world.addBody(ground);
+const WALL_H = 4;
+[[0,-TRAY-.5,TRAY+1,.5],[0,TRAY+.5,TRAY+1,.5],[-TRAY-.5,0,.5,TRAY+1],[TRAY+.5,0,.5,TRAY+1]].forEach(([x,z,hx,hz])=>{
+  const b = new CANNON.Body({mass:0, material:matWall, shape:new CANNON.Box(new CANNON.Vec3(hx,WALL_H,hz))});
+  b.position.set(x,WALL_H-.0,z); world.addBody(b);
+});
+const ceiling = new CANNON.Body({mass:0, material:matWall, shape:new CANNON.Plane()});
+ceiling.quaternion.setFromEuler(Math.PI/2,0,0); ceiling.position.set(0,9,0); world.addBody(ceiling);
+
+const dice = [0,1].map(i=>{
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(1,1,1), faceMats);
+  mesh.castShadow = true; scene.add(mesh);
+  const body = new CANNON.Body({mass:1, material:matDie, shape:new CANNON.Box(new CANNON.Vec3(.5,.5,.5)),
+    sleepSpeedLimit:.25, sleepTimeLimit:.35, angularDamping:.12, linearDamping:.04});
+  body.addEventListener('collide', e=>{
+    const v = Math.abs(e.contact.getImpactVelocityAlongNormal());
+    if (v > 1.2) clack(v);
+  });
+  return {mesh, body, active:true, value:0};
+});
+// rest position (before first roll)
+function placeAtRest(){
+  dice.forEach((d,i)=>{
+    d.body.position.set(i? 1.1 : -1.1, .5, .3); d.body.quaternion.setFromEuler(0, i?.5:-.4, 0);
+    d.body.velocity.setZero(); d.body.angularVelocity.setZero(); d.body.sleep();
+    d.mesh.position.copy(d.body.position); d.mesh.quaternion.copy(d.body.quaternion);
+  });
+}
+placeAtRest();
+
+function topValue(d){
+  const q = new THREE.Quaternion(d.body.quaternion.x,d.body.quaternion.y,d.body.quaternion.z,d.body.quaternion.w);
+  let bestY=-2, bestV=1;
+  FACE_NORMALS.forEach((n,i)=>{ const y = n.clone().applyQuaternion(q).y; if (y>bestY){ bestY=y; bestV=FACE_VALUES[i]; } });
+  return {value:bestV, flat:bestY};
+}
+
+function fitCamera(){
+  const w = canvas.clientWidth||300, h = canvas.clientHeight||300, aspect = w/h;
+  renderer.setSize(w,h,false); camera.aspect = aspect; camera.updateProjectionMatrix();
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov/2));
+  const half = TRAY+.75;
+  const dist = Math.max(half/(t*aspect), (half*.92)/t) * 1.02;
+  const dir = new THREE.Vector3(0,.95,.31).normalize();
+  camera.position.copy(dir.multiplyScalar(dist)); camera.lookAt(0,0,0);
+}
+window.addEventListener('resize', fitCamera);
+new ResizeObserver(fitCamera).observe($('stage'));
+
+/* ---- rolling ---- */
+let rollResolve = null, settleT = 0, rollT = 0, nudges = 0;
+function throwDice(count){
+  ensureAudio();
+  dice.forEach((d,i)=>{
+    d.active = i < count; d.mesh.visible = d.active;
+    if (d.active){
+      if (!world.bodies.includes(d.body)) world.addBody(d.body);
+      const side = Math.random() < .5 ? -1 : 1;                        // thrown from left or right
+      const zOff = (i - (count-1)/2) * 1.5 + (Math.random()-.5)*.8;
+      d.body.wakeUp();
+      d.body.position.set(-side*(TRAY-.8), 2.4 + i*.9, zOff + (Math.random()-.5));
+      d.body.quaternion.setFromEuler(Math.random()*6.28, Math.random()*6.28, Math.random()*6.28);
+      const sp = 15 + Math.random()*9;
+      d.body.velocity.set(side*sp*(.85+Math.random()*.3), 2+Math.random()*4, (Math.random()-.5)*10);
+      d.body.angularVelocity.set((Math.random()-.5)*50,(Math.random()-.5)*50,(Math.random()-.5)*50);
+    } else if (world.bodies.includes(d.body)) world.remove(d.body);
+  });
+  settleT = 0; rollT = 0; nudges = 0;
+  return new Promise(res => { rollResolve = res; });
+}
+function checkSettled(dt){
+  rollT += dt;
+  const act = dice.filter(d=>d.active);
+  const still = act.every(d => d.body.velocity.norm() < .15 && d.body.angularVelocity.norm() < .3 && d.body.position.y < .75);
+  settleT = still ? settleT + dt : 0;
+  if (settleT > .3 || rollT > 7){
+    // cocked die (leaning on wall / other die)? give it a nudge, at most a few times
+    const bad = act.filter(d => topValue(d).flat < .985);
+    if (bad.length && nudges < 4 && rollT < 7){
+      nudges++; settleT = 0;
+      bad.forEach(d=>{ d.body.wakeUp(); d.body.velocity.y += 5; d.body.angularVelocity.set((Math.random()-.5)*14,(Math.random()-.5)*14,(Math.random()-.5)*14); });
+      return;
+    }
+    const vals = act.map(d => (d.value = topValue(d).value));
+    const r = rollResolve; rollResolve = null; if (r) r(vals);
+  }
+}
+let last = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now-last)/1000); last = now;
+  world.step(1/120, dt, 6);
+  dice.forEach(d=>{ d.mesh.position.copy(d.body.position); d.mesh.quaternion.copy(d.body.quaternion); });
+  if (rollResolve) checkSettled(dt);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* =========================================================
+   UI
+   ========================================================= */
+const tilesEl = $('tiles'), msg = $('msg'), rollBtn = $('rollBtn'), totalEl = $('total');
+const tileBtns = {}, slots = {};
+for (let n=1;n<=9;n++){
+  const slot = document.createElement('div'); slot.className='slot';
+  const b = document.createElement('button'); b.className='tile'; b.textContent=n; b.setAttribute('aria-label','Tile '+n);
+  b.addEventListener('click', ()=>tapTile(n));
+  slot.appendChild(b); tilesEl.appendChild(slot); tileBtns[n]=b; slots[n]=slot;
+}
+function setMsg(t, cls){ msg.textContent=t; msg.className = cls||''; }
+function setTotal(t){ totalEl.textContent = t||''; totalEl.classList.toggle('on', !!t); }
+
+function refreshTiles(){
+  for (let n=1;n<=9;n++){
+    const open = state.open.has(n), b = tileBtns[n], s = slots[n];
+    b.classList.toggle('shut', !open);
+    b.classList.toggle('sel', state.sel.has(n));
+    const was = s.classList.contains('closed');
+    s.classList.toggle('closed', !open);
+    if (!open && !was){ const sp=document.createElement('span'); sp.textContent=n; s.appendChild(sp); }
+    if (open && was){ s.querySelectorAll('span').forEach(x=>x.remove()); }
+    // hint / dim while choosing
+    b.classList.remove('hint','dim');
+    if (state.phase==='choosing' && open){
+      const need = state.roll - selSum();
+      const usable = !state.sel.has(n) && n <= need && canMake(need-n, [...state.open].filter(x=>x!==n && !state.sel.has(x)));
+      if (state.sel.has(n)) {}
+      else if (usable) b.classList.add('hint'); else b.classList.add('dim');
+    }
+  }
+  const rest = openSum();
+  $('score').innerHTML = rest + '<small>Tiles left</small>';
+  $('who').innerHTML = state.names[state.cur] + '<small>' + (state.players>1 ? 'Round turn' : 'Solo game') + '</small>';
+}
+
+function tapTile(n){
+  if (state.phase !== 'choosing' || !state.open.has(n)) return;
+  ensureAudio();
+  if (state.sel.has(n)) state.sel.delete(n);
+  else {
+    if (selSum() + n > state.roll){ buzz(30); tick(140,.12,.15,'sawtooth'); setMsg(`${n} is too much — you need ${state.roll - selSum()} more`, 'bad'); return; }
+    state.sel.add(n);
+  }
+  tick(520 + n*40, .08, .18);
+  if (selSum() === state.roll){
+    const picked = [...state.sel];
+    picked.forEach(x=>state.open.delete(x)); state.sel.clear();
+    tick(300,.18,.3,'square'); setTimeout(()=>tick(220,.2,.3,'square'),90); buzz(25);
+    state.phase = 'idle'; refreshTiles();
+    afterShut(picked);
+  } else {
+    const need = state.roll - selSum();
+    setMsg(state.sel.size ? `Selected ${selSum()} — need ${need} more` : `Pick tiles that add up to ${state.roll}`);
+    refreshTiles();
+  }
+}
+
+function afterShut(picked){
+  if (state.open.size === 0){ endTurn(true); return; }
+  setTotal('');
+  setMsg(`Shut ${picked.sort((a,b)=>a-b).join(' + ')}. Roll again!`, 'good');
+  rollBtn.disabled = false; rollBtn.textContent = oneDie() ? 'Roll one die' : 'Roll dice';
+}
+
+async function doRoll(){
+  if (state.phase !== 'idle') return;
+  state.phase = 'rolling'; state.sel.clear(); rollBtn.disabled = true; setTotal(''); refreshTiles();
+  setMsg('Rolling…');
+  const vals = await throwDice(oneDie() ? 1 : 2);
+  state.roll = vals.reduce((a,b)=>a+b,0);
+  setTotal(vals.length>1 ? `${vals.join(' + ')} = ${state.roll}` : `${state.roll}`);
+  if (!canMake(state.roll, state.open)){
+    state.phase = 'over'; refreshTiles();
+    setMsg(`${state.roll} — no tiles add up to it. Turn over!`, 'bad'); buzz(120);
+    setTimeout(()=>endTurn(false), 1700);
+  } else {
+    state.phase = 'choosing'; refreshTiles();
+    setMsg(`Pick tiles that add up to ${state.roll}`);
+  }
+}
+rollBtn.addEventListener('click', doRoll);
+$('stage').addEventListener('click', ()=>{ if (state.phase==='idle' && !rollBtn.disabled) doRoll(); });
+
+/* ---- turns & game end ---- */
+function endTurn(shut){
+  const sc = shut ? 0 : openSum();
+  state.scores[state.cur] = sc;
+  state.phase = 'over';
+  const name = state.names[state.cur];
+  const last = state.cur === state.players-1;
+  if (shut) tick(660,.4,.3), setTimeout(()=>tick(880,.5,.3),180), buzz([60,40,60,40,120]);
+  if (state.players === 1){
+    const isBest = saveBest(sc);
+    showCard(`<h2>${shut ? '🎉 Shut the Box!' : 'Game over'}</h2>
+      <p>${shut ? 'Every tile is down — a perfect game!' : `You left <b>${sc}</b> point${sc===1?'':'s'} on the board.`}</p>
+      <p class="best">${isBest ? '⭐ New personal best!' : 'Personal best: ' + best}</p>
+      <button class="btn" id="again">Play again</button>`, ()=>$('again').onclick = ()=>startGame(1));
+    return;
+  }
+  if (shut){ finishMulti(name); return; }
+  if (!last){
+    showCard(`<h2>${name}: ${sc}</h2><p>Left <b>${sc}</b> point${sc===1?'':'s'} on the board. Lowest score wins.</p>
+      <p>Pass the phone to <b>${state.names[state.cur+1]}</b>.</p><button class="btn" id="next">${state.names[state.cur+1]}'s turn</button>`,
+      ()=>$('next').onclick = ()=>{ hideCard(); state.cur++; newBoard(); });
+  } else finishMulti();
+}
+function finishMulti(shutter){
+  const rows = state.names.map((n,i)=>({n, s: state.scores[i] ?? 99, i})).sort((a,b)=>a.s-b.s);
+  const bestS = rows[0].s;
+  const winners = rows.filter(r=>r.s===bestS).map(r=>r.n);
+  const head = shutter ? `🎉 ${shutter} shut the box!` : (winners.length>1 ? `Tie: ${winners.join(' & ')}` : `🏆 ${winners[0]} wins!`);
+  showCard(`<h2>${head}</h2><table>${rows.map(r=>`<tr class="${r.s===bestS?'win':''}"><td>${r.n}</td><td>${state.scores[r.i]===undefined?'—':r.s}</td></tr>`).join('')}</table>
+    <button class="btn" id="again">Play again</button>`, ()=>$('again').onclick = ()=>startGame(state.players));
+}
+
+function newBoard(){
+  state.open = new Set([1,2,3,4,5,6,7,8,9]); state.sel.clear(); state.roll = null; state.phase = 'idle';
+  setTotal(''); placeAtRest(); dice.forEach(d=>{ d.mesh.visible=true; d.active=true; if(!world.bodies.includes(d.body)) world.addBody(d.body); });
+  dice.forEach(d=>d.body.sleep());
+  rollBtn.disabled=false; rollBtn.textContent='Roll dice';
+  refreshTiles(); setMsg(state.players>1 ? `${state.names[state.cur]}, tap Roll to throw the dice` : 'Tap Roll to throw the dice');
+}
+function startGame(n){
+  state.players = n; state.names = Array.from({length:n},(_,i)=>`Player ${i+1}`); if (n===1) state.names=['You'];
+  state.scores = []; state.cur = 0; hideCard(); newBoard();
+}
+
+/* ---- overlay cards ---- */
+function showCard(html, bind){ $('card').innerHTML = html; $('overlay').classList.add('on'); bind && bind(); }
+function hideCard(){ $('overlay').classList.remove('on'); }
+
+function showStart(){
+  let n = state.players || 1;
+  showCard(`<h1>Shut the Box</h1><p>Roll the dice and flip down tiles that add up to your roll. Shut all nine to win!</p>
+    <div class="lbl">Players</div>
+    <div class="seg" id="seg">${[1,2,3,4].map(i=>`<button data-n="${i}" class="${i===n?'on':''}">${i}</button>`).join('')}</div>
+    <button class="btn" id="go">Start game</button>
+    <p class="best">${best!==null ? 'Personal best: '+best+' points left' : ''}</p>
+    <button class="btn ghost" id="how" style="width:100%;margin-top:4px;height:44px;font-size:16px">How to play</button>`, ()=>{
+    $('seg').onclick = e => { const b = e.target.closest('button'); if(!b) return; n = +b.dataset.n; [...$('seg').children].forEach(c=>c.classList.toggle('on',c===b)); };
+    $('go').onclick = ()=>{ ensureAudio(); startGame(n); };
+    $('how').onclick = ()=>showRules(showStart);
+  });
+}
+function showRules(back){
+  showCard(`<h2>How to play</h2><ul>
+    <li>All nine tiles (1–9) start open.</li>
+    <li>Roll two dice and add them up.</li>
+    <li>Tap open tiles that add up to exactly that total — they flip shut.</li>
+    <li>Keep rolling. If 7, 8 and 9 are all shut, you roll just one die.</li>
+    <li>When no open tiles can make your roll, your turn ends.</li>
+    <li>Your score is the sum of the tiles still open. Lower is better; <b>0 is “Shut the Box”</b>.</li>
+    <li>With several players, pass the phone — lowest score wins.</li></ul>
+    <button class="btn" id="ok">Got it</button>`, ()=>$('ok').onclick = ()=>{ back ? back() : hideCard(); });
+}
+$('menuBtn').addEventListener('click', ()=>{
+  const inGame = state.phase==='idle'||state.phase==='choosing';
+  showCard(`<h2>Menu</h2>
+    <button class="btn" id="m-new">New game</button>
+    <button class="btn ghost" id="m-how" style="width:100%;margin-top:10px;height:48px;font-size:17px">How to play</button>
+    <button class="btn ghost" id="m-back" style="width:100%;margin-top:10px;height:48px;font-size:17px">Resume</button>`, ()=>{
+    $('m-new').onclick = showStart; $('m-how').onclick = ()=>showRules(()=>hideCard()); $('m-back').onclick = hideCard;
+  });
+});
+
+fitCamera();
+refreshTiles();
+showStart();
+
+// debug hook for automated tests
+window.__stb = {state, canMake, topValue, dice};
+})();
+</script>
+</body>
+</html>
